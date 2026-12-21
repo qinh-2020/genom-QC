@@ -24,7 +24,7 @@ rule germline_qc:
         "{sample}.germline_qc_summary.tsv"
     shell:
         """
-        python /resources/scripts/drift_QC/collect_dragen_germline_qc_v0.2.py \
+        python /udvikling/users/qin/scripts/drift_QC/genom/collect_dragen_germline_qc.py \
           --mapping {input.mapping} \
           --gc {input.gc} \
           --coverage {input.coverage} \

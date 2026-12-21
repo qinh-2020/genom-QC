@@ -2,7 +2,7 @@
 set -uo pipefail
 
 BASE_DIR="/arkiv/fastq-archive/2026"
-QC_SCRIPT="/resources/scripts/drift_QC/genom_QC_summary_v1.0.py"
+QC_SCRIPT="/udvikling/users/qin/scripts/drift_QC/genom/genom_QC_summary.py"
 MARKER_NAME=".genom_dragen_QC.completed"
 FORCE=0
 JOBS=1
