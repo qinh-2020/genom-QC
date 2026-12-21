@@ -14,8 +14,16 @@ import sys
 from pathlib import Path
 from types import SimpleNamespace
 
-SOURCE_ROOT = Path('/drift/genom')
-DESTINATION_ROOT = Path('/drift/genom/genome_QC')
+import os
+
+SOURCE_ROOT = Path(
+    os.environ.get("GENOM_SOURCE_ROOT", "/drift/genom")
+)
+
+DESTINATION_ROOT = Path(
+    os.environ.get("GENOM_DESTINATION_ROOT", "/drift/genom/genome_QC")
+)
+
 SUFFIXES = ('.gc_metrics.csv','.mapping_metrics.csv','.wgs_coverage_metrics.csv',
             '.cnv_metrics.csv','.sv_metrics.csv','.vc_metrics.csv',
             '.cnv.vcf.gz','.cnv_sv.vcf.gz')

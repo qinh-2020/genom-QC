@@ -1,6 +1,9 @@
 import glob
 import os
 
+from pathlib import Path
+
+SCRIPT_DIR = Path(workflow.basedir)
 
 samples, = glob_wildcards("{sample}.GRCh38.dragen.mapping_metrics.csv")
 
@@ -24,7 +27,7 @@ rule germline_qc:
         "{sample}.germline_qc_summary.tsv"
     shell:
         """
-        python /udvikling/users/qin/scripts/drift_QC/genom/collect_dragen_germline_qc.py \
+        python "{SCRIPT_DIR}/collect_dragen_germline_qc.py" \
           --mapping {input.mapping} \
           --gc {input.gc} \
           --coverage {input.coverage} \

@@ -1,8 +1,11 @@
 #!/usr/bin/env bash
 set -uo pipefail
 
-BASE_DIR="/arkiv/fastq-archive/2026"
-QC_SCRIPT="/udvikling/users/qin/scripts/drift_QC/genom/genom_QC_summary.py"
+SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
+
+BASE_DIR="${GENOM_BASE_DIR:-/arkiv/fastq-archive/2026}"
+QC_SCRIPT="${SCRIPT_DIR}/genom_QC_summary.py"
+
 MARKER_NAME=".genom_dragen_QC.completed"
 FORCE=0
 JOBS=1
@@ -63,7 +66,8 @@ fi
 
 export PATH="/fast/miniforge3/bin:$PATH"
 # Prevent overlapping cron/manual batch runs.
-exec 9>"/tmp/automatic-genom-QC.lock"
+LOCK_FILE="${GENOM_LOCK_FILE:-/tmp/automatic-genom-QC.lock}"
+exec 9>"$LOCK_FILE"
 if ! flock -n 9; then
     echo 'ERROR: Another automatic-genom-QC batch is already running.' >&2
     exit 1
