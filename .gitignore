@@ -1,0 +1,5 @@
+__pycache__/
+*.pyc
+.snakemake/
+.ipynb_checkpoints/
+.vscode/

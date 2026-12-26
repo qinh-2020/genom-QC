@@ -24,10 +24,10 @@ rule germline_qc:
         cnv_vcf="{sample}.GRCh38.dragen.cnv.vcf.gz",
         cnv_sv_vcf="{sample}.GRCh38.dragen.cnv_sv.vcf.gz",
     output:
-        "{sample}.germline_qc_summary.tsv"
+        "{sample}_combined_germline_qc.tsv"
     shell:
         """
-        python "{SCRIPT_DIR}/collect_dragen_germline_qc.py" \
+        python "{SCRIPT_DIR}/summary_dragen_germline_qc.py" \
           --mapping {input.mapping} \
           --gc {input.gc} \
           --coverage {input.coverage} \
