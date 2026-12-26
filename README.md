@@ -8,8 +8,9 @@ The scripts only read existing DRAGEN files. They do not launch DRAGEN.
 
 | Script | Purpose |
 | --- | --- |
-| [collect_dragen_germline_qc.py](collect_dragen_germline_qc.py) | Builds a one-row QC TSV for a single sample from eight DRAGEN files |
-| [snakemake_dragen_germline_qc.smk](snakemake_dragen_germline_qc.smk) | Runs the single-sample collector for every sample in the working directory |
+| [summary_dragen_germline_qc.py](summary_dragen_germline_qc.py) | Builds a one-row QC TSV for a single sample from eight DRAGEN files |
+| [snakemake_dragen_germline_qc.smk](snakemake_dragen_germline_qc.smk) | Runs `summary_dragen_germline_qc.py` for every sample in the working directory |
+| [collect_genome_qc_cnv.py](collect_genome_qc_cnv.py) | Copies the DRAGEN QC metrics and CNV/CNV-SV VCFs for a SampleSheet into one run folder, without summarising them |
 | [genom_QC_summary.py](genom_QC_summary.py) | Processes a full run from a SampleSheet: copies inputs, writes per-sample TSVs and a combined run TSV |
 | [automatic-genom-QC.sh](automatic-genom-QC.sh) | Batch wrapper that finds new `GENOM-*_SampleSheet.csv` files and runs `genom_QC_summary.py` on each (suitable for cron) |
 | [merge_genom_QC_sample.sh](merge_genom_QC_sample.sh) | Concatenates several combined run TSVs into a single table |
@@ -20,7 +21,28 @@ The scripts only read existing DRAGEN files. They do not launch DRAGEN.
 - Linux with Bash, GNU `find`/`sort`, `awk` and `flock`
 - Python 3.9+ (standard library only)
 - Snakemake, only for the `.smk` workflow
-- Read access to `/drift/genom/` and write access to `/drift/genom/genome_QC/` and `/arkiv/fastq-archive/2026/logfiles/` for the run-level scripts
+- For the run-level scripts, read access to `/drift/genom/` and write access to `/drift/genom/genome_QC/`
+- For the batch wrapper, also write access to `/arkiv/fastq-archive/2026/logfiles/` and to the SampleSheet folders, where it writes completion markers
+
+## Configuration
+
+The default paths can be overridden with environment variables, for example to test without touching production data:
+
+| Variable | Default | Used by |
+| --- | --- | --- |
+| `GENOM_SOURCE_ROOT` | `/drift/genom` | `genom_QC_summary.py` |
+| `GENOM_DESTINATION_ROOT` | `/drift/genom/genome_QC` | `genom_QC_summary.py` |
+| `GENOM_BASE_DIR` | `/arkiv/fastq-archive/2026` | `automatic-genom-QC.sh`: default search folder and parent of `logfiles/` |
+| `GENOM_LOCK_FILE` | `/tmp/automatic-genom-QC.lock` | `automatic-genom-QC.sh` |
+
+```bash
+GENOM_DESTINATION_ROOT=/path/to/test/genome_QC \
+GENOM_BASE_DIR=/path/to/test/runs \
+GENOM_LOCK_FILE=/tmp/genom-QC-test.lock \
+  ./automatic-genom-QC.sh
+```
+
+`collect_genome_qc_cnv.py` does not read these variables. It always uses the default source and destination.
 
 ## Input files
 
@@ -39,7 +61,7 @@ Every sample needs these eight DRAGEN outputs, all sharing the prefix `<sample>.
 
 ## Output columns
 
-Each per-sample `<sample>.germline_qc_summary.tsv` contains one header line and one data row:
+Each per-sample TSV contains one header line and one data row:
 
 | Column | Source |
 | --- | --- |
@@ -68,7 +90,7 @@ A metric that is not found is written as `NA`.
 
 ```bash
 p=SAMPLE.GRCh38.dragen
-python collect_dragen_germline_qc.py \
+python summary_dragen_germline_qc.py \
   --mapping "$p.mapping_metrics.csv" --coverage "$p.wgs_coverage_metrics.csv" \
   --gc "$p.gc_metrics.csv" --cnv "$p.cnv_metrics.csv" \
   --sv "$p.sv_metrics.csv" --vc "$p.vc_metrics.csv" \
@@ -87,7 +109,7 @@ snakemake -n -s /udvikling/users/qin/scripts/drift_QC/genom/snakemake_dragen_ger
 snakemake    -s /udvikling/users/qin/scripts/drift_QC/genom/snakemake_dragen_germline_qc.smk --cores 4
 ```
 
-The workflow finds samples from `*.GRCh38.dragen.mapping_metrics.csv`. For each sample it writes `<sample>.germline_qc_summary.tsv` and then a `<sample>.dna_qc.completed` marker.
+The workflow finds samples from `*.GRCh38.dragen.mapping_metrics.csv`. For each sample it writes `<sample>_combined_germline_qc.tsv` and then a `<sample>.dna_qc.completed` marker. Despite the name, each of these TSVs holds a single sample. `summary_dragen_germline_qc.py` is found relative to the `.smk` file, so keep the two together.
 
 ### One run from a SampleSheet
 
@@ -103,6 +125,20 @@ python genom_QC_summary.py /path/to/GENOM-RUN_SampleSheet.csv [--force]
 
 The exit status is 1 if any sample failed. It is 0 if samples were only skipped, including the case where no combined file is written.
 
+### Collect files only
+
+```bash
+python collect_genome_qc_cnv.py /path/to/GENOM-RUN_SampleSheet.csv
+```
+
+This copies the eight file types to `/drift/genom/genome_QC/<run>/` and stops there. You do not need it before `genom_QC_summary.py`, which copies its own inputs. It differs from that script in these ways:
+
+- It copies whatever is available, even if a sample's set of eight files is incomplete.
+- It matches `Sample_ID` anywhere in the filename. For the metrics CSVs, `Sample_ID` is treated as a regular expression and matched against the full path, so a short ID can pick up other samples.
+- It exits with status 0 even when files are missing. Check the warnings and the final `Missing matches` count.
+
+Existing files are never overwritten.
+
 ### Batch processing (cron)
 
 ```bash
@@ -116,8 +152,8 @@ The exit status is 1 if any sample failed. It is 0 if samples were only skipped,
 - Skips a folder that contains `.genom_dragen_QC.completed`. The marker is written after a SampleSheet finishes successfully. Several SampleSheets in the same folder share one marker.
 - `--force` ignores the markers and passes `--force` on to `genom_QC_summary.py`.
 - `--jobs N` runs up to N SampleSheets in parallel.
-- Uses a lock on `/tmp/automatic-genom-QC.lock`, so overlapping runs exit immediately.
-- Logs go to `/arkiv/fastq-archive/2026/logfiles/`, even when `--folder` is used. Each run writes a main log, one log per SampleSheet and a list of the selected SampleSheets.
+- Uses a lock file, so an overlapping run exits immediately with status 1.
+- Logs go to `logfiles/` under `GENOM_BASE_DIR` (default `/arkiv/fastq-archive/2026/logfiles/`), even when `--folder` is used. Each run writes a main log, one log per SampleSheet and a list of the selected SampleSheets.
 - Puts `/fast/miniforge3/bin` first on `PATH` and calls `genom_QC_summary.py` from this folder.
 
 ### Across runs
@@ -128,7 +164,7 @@ Merge the combined run tables into one sample-level table:
 ./merge_genom_QC_sample.sh /drift/genom/genome_QC all_samples.tsv --recursive
 ```
 
-This merges the `*_combined_germline_qc.tsv` files in sorted order and keeps a single header. It stops with an error if the headers differ. The default output is `merged_combined_germline_qc.tsv`. Duplicate rows are not removed.
+This merges the `*_combined_germline_qc.tsv` files in sorted order and keeps a single header. It stops with an error if the headers differ. The default output is `merged_combined_germline_qc.tsv`. Duplicate rows are not removed. The per-sample Snakemake output matches the same pattern, so samples appear twice if a folder holds both that output and the run table.
 
 Compute run means:
 
@@ -136,11 +172,11 @@ Compute run means:
 cd /dir/with/combined/tsvs && /udvikling/users/qin/scripts/drift_QC/genom/calculate_genom_run_mean.sh
 ```
 
-This reads `*combined_germline_qc.tsv` in the current directory and writes `mean_output.tsv`, with one row per file. The `sample` and `sampleid` columns are left out. Each mean is rounded to two decimals, or `NA` if the column has no numeric values. Keep merged files out of this directory, because they also match the pattern.
+This reads `*combined_germline_qc.tsv` in the current directory and writes `mean_output.tsv`, with one row per file. The `sample` and `sampleid` columns are left out. Each mean is rounded to two decimals, or `NA` if the column has no numeric values. Keep merged files and per-sample Snakemake output out of this directory, because they also match the pattern.
 
 ## Notes
 
-- Hard-coded paths: `/drift/genom`, `/drift/genom/genome_QC`, `/arkiv/fastq-archive/2026` and the script location `/udvikling/users/qin/scripts/drift_QC/genom/`, which is used by the Snakemake file and the batch wrapper. Update these if the scripts move.
-- `genom_QC_summary.py` contains its own copy of the collector logic, so changes to `collect_dragen_germline_qc.py` must be made in both files.
-- A short `Sample_ID` can match more than one prefix in the same `Internal_Ref` directory, and every complete match is processed.
+- The scripts find each other relative to their own location, so the folder can be moved as a whole. `/fast/miniforge3/bin` in the batch wrapper and the paths in `collect_genome_qc_cnv.py` are hard-coded.
+- `genom_QC_summary.py` contains its own copy of the summary logic, so changes to `summary_dragen_germline_qc.py` must be made in both files.
+- In `genom_QC_summary.py`, a short `Sample_ID` can match more than one prefix in the same `Internal_Ref` directory, and every complete match is processed.
 - A completion marker means the step ran. It does not mean the sample passed QC. Check warnings and sample counts in the logs.
